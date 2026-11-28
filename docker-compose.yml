@@ -1,0 +1,95 @@
+services:
+  # 1. LocalStack for AWS S3 and SQS simulation
+  localstack:
+    image: localstack/localstack:3.0
+    container_name: remoteward-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,sqs
+      - AWS_DEFAULT_REGION=us-east-1
+      - DOCKER_HOST=unix:///var/run/docker.sock
+    volumes:
+      - "./localstack-init:/etc/localstack/init/ready.d"
+      - "./.localstack:/var/lib/localstack"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 2. Redis for Fast Retrieval Cache & Rate Limiting
+  redis:
+    image: redis:7-alpine
+    container_name: remoteward-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # 3. Ingestion API Service
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: remoteward-api
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_ENDPOINT=http://localstack:4566
+      - S3_FORCE_PATH_STYLE=true
+      - S3_BUCKET_NAME=remoteward-raw-data
+      - SQS_QUEUE_URL=http://localstack:4566/000000000000/remoteward-events-queue
+      - SQS_QUEUE_NAME=remoteward-events-queue
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - RATE_LIMIT_WINDOW_SECONDS=60
+      - RATE_LIMIT_MAX_REQUESTS=30
+    depends_on:
+      localstack:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 4. Worker Microservice (Processing Layer)
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: remoteward-worker
+    environment:
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_ENDPOINT=http://localstack:4566
+      - S3_FORCE_PATH_STYLE=true
+      - S3_BUCKET_NAME=remoteward-raw-data
+      - SQS_QUEUE_URL=http://localstack:4566/000000000000/remoteward-events-queue
+      - SQS_QUEUE_NAME=remoteward-events-queue
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - WORKER_POLL_WAIT_TIME_SECONDS=10
+      - WORKER_VISIBILITY_TIMEOUT_SECONDS=30
+    depends_on:
+      localstack:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+
