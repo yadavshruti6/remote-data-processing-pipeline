@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: remoteward-pipeline
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pipeline-config
+  namespace: remoteward-pipeline
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  AWS_REGION: "us-east-1"
+  AWS_ENDPOINT: "http://localstack.remoteward-pipeline.svc.cluster.local:4566"
+  S3_FORCE_PATH_STYLE: "true"
+  S3_BUCKET_NAME: "remoteward-raw-data"
+  SQS_QUEUE_URL: "http://localstack.remoteward-pipeline.svc.cluster.local:4566/000000000000/remoteward-events-queue"
+  SQS_QUEUE_NAME: "remoteward-events-queue"
+  REDIS_HOST: "redis.remoteward-pipeline.svc.cluster.local"
+  REDIS_PORT: "6379"
+  RATE_LIMIT_WINDOW_SECONDS: "60"
+  RATE_LIMIT_MAX_REQUESTS: "30"
+  WORKER_POLL_WAIT_TIME_SECONDS: "10"
+  WORKER_VISIBILITY_TIMEOUT_SECONDS: "30"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pipeline-secrets
+  namespace: remoteward-pipeline
+type: Opaque
+stringData:
+  AWS_ACCESS_KEY_ID: "test"
+  AWS_SECRET_ACCESS_KEY: "test"
+
