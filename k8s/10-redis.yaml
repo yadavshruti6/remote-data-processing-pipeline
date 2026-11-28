@@ -1,3 +1,19 @@
+# Persistent storage for Redis: without a volume the append-only file is
+# lost on pod restart, even though redis-server runs with --appendonly yes.
+# Note: Redis runs without a password here — acceptable for a local demo
+# cluster, but set REDIS_PASSWORD (and requirepass) before exposing it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: remoteward-pipeline
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,6 +35,9 @@ spec:
           command: ["redis-server", "--appendonly", "yes"]
           ports:
             - containerPort: 6379
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
           resources:
             requests:
               cpu: 100m
@@ -26,6 +45,10 @@ spec:
             limits:
               cpu: 250m
               memory: 256Mi
+      volumes:
+        - name: redis-data
+          persistentVolumeClaim:
+            claimName: redis-data
 ---
 apiVersion: v1
 kind: Service
@@ -39,4 +62,3 @@ spec:
       targetPort: 6379
   selector:
     app: redis
-

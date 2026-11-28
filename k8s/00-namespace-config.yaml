@@ -21,9 +21,20 @@ data:
   REDIS_PORT: "6379"
   RATE_LIMIT_WINDOW_SECONDS: "60"
   RATE_LIMIT_MAX_REQUESTS: "30"
+  MAX_UPLOAD_MB: "100"
   WORKER_POLL_WAIT_TIME_SECONDS: "10"
-  WORKER_VISIBILITY_TIMEOUT_SECONDS: "30"
+  # Matches the SQS queue VisibilityTimeout set in the LocalStack init
+  # script (k8s/20-localstack.yaml) — keep the two in sync.
+  WORKER_VISIBILITY_TIMEOUT_SECONDS: "120"
+  WORKER_MAX_FILE_MB: "25"
 ---
+# Demo-only LocalStack credentials ("test"/"test"). These are NOT real
+# AWS keys — LocalStack accepts any value. For a real AWS deployment,
+# create this Secret from the command line instead of committing it:
+#   kubectl create secret generic pipeline-secrets \
+#     --from-literal=AWS_ACCESS_KEY_ID=<key> \
+#     --from-literal=AWS_SECRET_ACCESS_KEY=<secret> \
+#     -n remoteward-pipeline
 apiVersion: v1
 kind: Secret
 metadata:
@@ -33,4 +44,3 @@ type: Opaque
 stringData:
   AWS_ACCESS_KEY_ID: "test"
   AWS_SECRET_ACCESS_KEY: "test"
-

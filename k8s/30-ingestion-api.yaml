@@ -26,9 +26,13 @@ spec:
                 name: pipeline-config
             - secretRef:
                 name: pipeline-secrets
+          # Liveness uses /livez (cheap, no dependency checks) so a
+          # temporary Redis/S3/SQS outage never restarts the pod.
+          # Readiness uses /health (checks Redis, S3, SQS) so traffic
+          # only reaches pods whose dependencies are actually up.
           livenessProbe:
             httpGet:
-              path: /health
+              path: /livez
               port: 3000
             initialDelaySeconds: 15
             periodSeconds: 10
@@ -79,4 +83,3 @@ spec:
         target:
           type: Utilization
           averageUtilization: 70
-

@@ -32,6 +32,11 @@ spec:
               cpu: 500m
               memory: 512Mi
 ---
+# NOTE: this HPA scales on CPU, which is a starting point only — the
+# worker is I/O-bound (SQS long-polling), so CPU stays low while the
+# queue grows. The production evolution is queue-depth scaling with
+# KEDA, e.g. a ScaledObject on the SQS
+# ApproximateNumberOfMessagesVisible metric.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -51,4 +56,3 @@ spec:
         target:
           type: Utilization
           averageUtilization: 75
-

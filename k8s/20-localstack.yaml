@@ -1,3 +1,34 @@
+# Bootstrap script for LocalStack: creates the S3 bucket and the SQS
+# queues (main queue wired to the DLQ via a redrive policy). This mirrors
+# localstack-init/init-aws.sh — keep the two in sync when changing
+# bucket/queue names. It is mounted into the LocalStack pod at
+# /etc/localstack/init/ready.d, where LocalStack executes it once the
+# gateway is ready (the same mechanism docker-compose uses).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: localstack-init
+  namespace: remoteward-pipeline
+data:
+  init-aws.sh: |
+    #!/usr/bin/env bash
+    set -e
+    echo "Initializing LocalStack resources for RemoteWard Pipeline..."
+    awslocal s3 mb s3://remoteward-raw-data || true
+    echo "S3 Bucket 'remoteward-raw-data' created."
+    DLQ_URL=$(awslocal sqs create-queue --queue-name remoteward-events-dlq --query QueueUrl --output text)
+    DLQ_ARN=$(awslocal sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names QueueArn --query Attributes.QueueArn --output text)
+    echo "SQS Dead Letter Queue 'remoteward-events-dlq' created ($DLQ_ARN)."
+    # NOTE: printf interprets backslash escapes in its format string, so '\"'
+    # in a printf format would emit a bare '"' and produce invalid JSON — the
+    # inner quotes are escaped with bash string replacement instead.
+    INNER_POLICY=$(printf '{"deadLetterTargetArn": "%s", "maxReceiveCount": 3}' "$DLQ_ARN")
+    ESCAPED_POLICY=${INNER_POLICY//\"/\\\"}
+    ATTRIBUTES="{\"RedrivePolicy\": \"$ESCAPED_POLICY\", \"VisibilityTimeout\": \"120\"}"
+    awslocal sqs create-queue --queue-name remoteward-events-queue --attributes "$ATTRIBUTES" || true
+    echo "SQS Queue 'remoteward-events-queue' created (DLQ redrive after 3 receives, visibility timeout 120 s)."
+    echo "LocalStack bootstrap complete!"
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,6 +54,21 @@ spec:
               value: "us-east-1"
           ports:
             - containerPort: 4566
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /etc/localstack/init/ready.d
+          livenessProbe:
+            httpGet:
+              path: /_localstack/health
+              port: 4566
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /_localstack/health
+              port: 4566
+            initialDelaySeconds: 10
+            periodSeconds: 10
           resources:
             requests:
               cpu: 200m
@@ -30,6 +76,11 @@ spec:
             limits:
               cpu: 500m
               memory: 1Gi
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: localstack-init
+            defaultMode: 0755
 ---
 apiVersion: v1
 kind: Service
@@ -43,4 +94,3 @@ spec:
       targetPort: 4566
   selector:
     app: localstack
-
