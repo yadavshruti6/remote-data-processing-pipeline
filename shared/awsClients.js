@@ -20,6 +20,10 @@ const sqsClient = new SQSClient({
 
 // Redis client configuration
 let redisClient = null;
+// Timestamp of the last reconnect warning, to avoid spamming logs on every
+// retry (previously 20+ identical lines within seconds).
+let lastRedisWarnAt = 0;
+const REDIS_WARN_THROTTLE_MS = 30_000;
 
 function getRedisClient() {
   if (!redisClient) {
@@ -40,7 +44,11 @@ function getRedisClient() {
     });
 
     redisClient.on('error', (err) => {
-      console.warn(`[Redis Warning] Could not connect to Redis at ${config.redis.host}:${config.redis.port} - ${err.message}`);
+      const now = Date.now();
+      if (now - lastRedisWarnAt >= REDIS_WARN_THROTTLE_MS) {
+        lastRedisWarnAt = now;
+        console.warn(`[Redis Warning] Could not connect to Redis at ${config.redis.host}:${config.redis.port} - ${err.message}`);
+      }
     });
 
     redisClient.on('connect', () => {
@@ -50,9 +58,36 @@ function getRedisClient() {
   return redisClient;
 }
 
+/**
+ * Close the Redis connection and release the singleton. Required so that
+ * `npm test` (and graceful shutdown) can drain the event loop and exit
+ * instead of hanging on the client's reconnect timer.
+ */
+async function disconnectRedis() {
+  if (redisClient) {
+    const client = redisClient;
+    redisClient = null;
+    try {
+      client.disconnect();
+    } catch {
+      // Already disconnected — nothing to do.
+    }
+  }
+}
+
+/**
+ * Test seam: replace the Redis singleton with a fake (e.g. an in-memory
+ * stand-in) before requiring modules that use it. Used only by the test
+ * suite — production code never calls this.
+ */
+function __setRedisClient(client) {
+  redisClient = client;
+}
+
 module.exports = {
   s3Client,
   sqsClient,
   getRedisClient,
+  disconnectRedis,
+  __setRedisClient,
 };
-
