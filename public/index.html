@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RemoteWard - Scalable Data Processing Pipeline</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card-bg: #1e293b;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --border: #334155;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 900px; margin: 0 auto; }
+    header { margin-bottom: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+    h1 { font-size: 1.8rem; font-weight: 700; color: #60a5fa; display: flex; align-items: center; gap: 0.5rem; }
+    p.subtitle { color: var(--text-muted); font-size: 0.95rem; margin-top: 0.25rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.5rem;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    }
+    .card h2 { font-size: 1.2rem; margin-bottom: 1rem; color: #e2e8f0; display: flex; align-items: center; gap: 0.5rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.2);
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .badge.ok { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .badge.degraded { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .badge.down { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    .status-list { list-style: none; margin-top: 0.5rem; font-size: 0.9rem; }
+    .status-list li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .status-list li span.label { color: var(--text-muted); }
+    .status-list li span.value { text-align: right; word-break: break-word; }
+    .status-list li span.value.ok { color: #34d399; }
+    .status-list li span.value.bad { color: #f87171; }
+    .dropzone {
+      border: 2px dashed #475569;
+      border-radius: 0.5rem;
+      padding: 2rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(15, 23, 42, 0.4);
+      transition: all 0.2s;
+      display: block;
+    }
+    .dropzone:hover, .dropzone:focus-visible, .dropzone.drag-over { border-color: var(--accent); background: rgba(59, 130, 246, 0.05); outline: none; }
+    input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+    button.btn {
+      display: inline-block;
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 0.375rem;
+      padding: 0.6rem 1.2rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 1rem;
+      width: 100%;
+      transition: background 0.2s;
+    }
+    button.btn:hover { background: var(--accent-hover); }
+    button.btn:disabled { background: #475569; cursor: not-allowed; }
+    .error { color: #f87171; font-size: 0.85rem; margin-top: 0.75rem; min-height: 1.2em; }
+    .hint { font-size: 0.75rem; color: #64748b; }
+    pre {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      padding: 1rem;
+      color: #38bdf8;
+      font-size: 0.825rem;
+      overflow-x: auto;
+      max-height: 250px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .pill { display: inline-block; font-size: 0.75rem; padding: 0.15rem 0.55rem; border-radius: 9999px; font-weight: 600; }
+    .pill.queued { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+    .pill.processing { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .pill.completed { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .pill.failed { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    .recent-list { list-style: none; margin-top: 0.5rem; font-size: 0.9rem; }
+    .recent-list li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .recent-list li span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>⚡ RemoteWard Scalable Pipeline</h1>
+      <p class="subtitle">Event-Driven Ingestion, S3 Storage, SQS Decoupling, Worker Microservice &amp; Redis Layer</p>
+    </header>
+
+    <div class="grid">
+      <!-- Card 1: System Status (live, from /health) -->
+      <div class="card">
+        <h2>📊 Pipeline Architecture <span class="badge" id="statusBadge">CHECKING…</span></h2>
+        <ul class="status-list">
+          <li><span class="label">Ingestion API:</span> <span class="value">Express.js (Port 3000)</span></li>
+          <li><span class="label">Storage Layer:</span> <span class="value" id="depS3">checking…</span></li>
+          <li><span class="label">Event Queue:</span> <span class="value" id="depSQS">checking…</span></li>
+          <li><span class="label">Processing Worker:</span> <span class="value">Microservice (Docker / K8s HPA)</span></li>
+          <li><span class="label">Fast Retrieval / Cache:</span> <span class="value" id="depRedis">checking…</span></li>
+          <li><span class="label">Reliability &amp; Limits:</span> <span class="value">30 reqs / 60s Rate Limiter (fixed window)</span></li>
+        </ul>
+        <div style="margin-top: 1.2rem;">
+          <a href="/health" target="_blank" style="color: #60a5fa; text-decoration: none; font-size: 0.85rem;">Inspect JSON /health Endpoint &rarr;</a>
+        </div>
+      </div>
+
+      <!-- Card 2: Interactive Ingestion Tester -->
+      <div class="card">
+        <h2>📤 Ingest File / Test Pipeline</h2>
+        <label class="dropzone" id="dropArea" for="fileInput" tabindex="0">
+          <p id="fileLabel">📁 Click or drop file here to upload</p>
+          <span class="hint">JSON, CSV, TXT, LOG or PDF only · Max 100 MB</span>
+        </label>
+        <input type="file" id="fileInput">
+        <p class="error" id="uploadError" role="alert"></p>
+        <button class="btn" id="uploadBtn">Ingest to Pipeline (S3 &rarr; SQS)</button>
+      </div>
+    </div>
+
+    <!-- Live Execution Logs -->
+    <div class="card" style="margin-top: 1.5rem;">
+      <h2>📜 Live Execution Response</h2>
+      <pre id="outputConsole">// Pipeline is active. Submit a file above or query endpoints.</pre>
+    </div>
+
+    <!-- Processing result (appears after an upload) -->
+    <div class="card" id="resultCard" style="margin-top: 1.5rem; display: none;">
+      <h2>✅ Processing Result <span id="resultPill"></span></h2>
+      <pre id="resultConsole"></pre>
+    </div>
+
+    <!-- Recent processed files -->
+    <div class="card" style="margin-top: 1.5rem;">
+      <h2>🕘 Recent Processed Files</h2>
+      <ul class="recent-list" id="recentList">
+        <li><span class="label" style="color: var(--text-muted);">Loading…</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    var fileInput = document.getElementById('fileInput');
+    var dropArea = document.getElementById('dropArea');
+    var fileLabel = document.getElementById('fileLabel');
+    var errorEl = document.getElementById('uploadError');
+    var consoleEl = document.getElementById('outputConsole');
+    var uploadBtn = document.getElementById('uploadBtn');
+    var resultCard = document.getElementById('resultCard');
+    var resultPill = document.getElementById('resultPill');
+    var resultConsole = document.getElementById('resultConsole');
+    var recentList = document.getElementById('recentList');
+
+    function showError(msg) { errorEl.textContent = msg; }
+    function clearError() { errorEl.textContent = ''; }
+
+    function updateFileLabel() {
+      if (fileInput.files.length > 0) {
+        fileLabel.textContent = 'Selected: ' + fileInput.files[0].name;
+        clearError();
+      }
+    }
+
+    fileInput.addEventListener('change', updateFileLabel);
+
+    // Drag-and-drop: prevent the browser's default (navigating away and
+    // opening the dropped file) and feed the file into the hidden input.
+    ['dragenter', 'dragover'].forEach(function (evt) {
+      dropArea.addEventListener(evt, function (e) {
+        e.preventDefault();
+        dropArea.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach(function (evt) {
+      dropArea.addEventListener(evt, function (e) {
+        e.preventDefault();
+        dropArea.classList.remove('drag-over');
+      });
+    });
+    dropArea.addEventListener('drop', function (e) {
+      if (e.dataTransfer.files.length > 0) {
+        fileInput.files = e.dataTransfer.files;
+        updateFileLabel();
+      }
+    });
+    // Keyboard: Enter/Space on the dropzone opens the file picker.
+    dropArea.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    function setDep(id, status) {
+      var el = document.getElementById(id);
+      var healthy = status === 'healthy';
+      el.textContent = status;
+      el.classList.toggle('ok', healthy);
+      el.classList.toggle('bad', !healthy);
+    }
+
+    async function refreshHealth() {
+      var badge = document.getElementById('statusBadge');
+      try {
+        var res = await fetch('/health');
+        var data = await res.json();
+        setDep('depRedis', data.dependencies.redis);
+        setDep('depS3', data.dependencies.s3);
+        setDep('depSQS', data.dependencies.sqs);
+        if (res.ok && data.status === 'ok') {
+          badge.textContent = 'ONLINE';
+          badge.className = 'badge ok';
+        } else {
+          badge.textContent = 'DEGRADED';
+          badge.className = 'badge degraded';
+        }
+      } catch (err) {
+        badge.textContent = 'OFFLINE';
+        badge.className = 'badge down';
+        setDep('depRedis', 'unreachable');
+        setDep('depS3', 'unreachable');
+        setDep('depSQS', 'unreachable');
+      }
+    }
+
+    async function refreshRecent() {
+      try {
+        var res = await fetch('/api/v1/results');
+        var data = await res.json();
+        if (!res.ok || !data.results || data.results.length === 0) {
+          recentList.innerHTML = '<li><span style="color: var(--text-muted);">No processed files yet.</span></li>';
+          return;
+        }
+        recentList.innerHTML = data.results.map(function (r) {
+          var name = (r.metadata && r.metadata.originalName) || r.fileId;
+          return '<li><span class="name">' + name + '</span><span class="pill ' +
+            String(r.status).toLowerCase() + '">' + r.status + '</span></li>';
+        }).join('');
+      } catch (err) {
+        recentList.innerHTML = '<li><span style="color: var(--text-muted);">Could not load recent files.</span></li>';
+      }
+    }
+
+    function pollResult(fileId, trackingUrl) {
+      var attempts = 0;
+      var maxAttempts = 30; // ~60s at 2s intervals
+      resultCard.style.display = 'block';
+      resultPill.innerHTML = '<span class="pill queued">QUEUED</span>';
+      resultConsole.textContent = 'Waiting for the worker to process the file…';
+      var timer = setInterval(async function () {
+        attempts++;
+        try {
+          var res = await fetch(trackingUrl);
+          var data = await res.json();
+          if (res.ok && data.data) {
+            var status = data.data.status;
+            resultPill.innerHTML = '<span class="pill ' + String(status).toLowerCase() + '">' + status + '</span>';
+            resultConsole.textContent = JSON.stringify(data.data, null, 2);
+            if (status === 'COMPLETED' || status === 'FAILED' || attempts >= maxAttempts) {
+              clearInterval(timer);
+              refreshRecent();
+            }
+          }
+        } catch (err) {
+          clearInterval(timer);
+          resultConsole.textContent = '// Could not poll result: ' + err.message;
+        }
+      }, 2000);
+    }
+
+    async function uploadSelectedFile() {
+      clearError();
+      if (!fileInput.files.length) {
+        showError('Please choose a file to upload first.');
+        return;
+      }
+      uploadBtn.disabled = true;
+      var formData = new FormData();
+      formData.append('file', fileInput.files[0]);
+      consoleEl.textContent = '// Uploading file to Ingestion API...\n';
+      try {
+        var response = await fetch('/api/v1/upload', { method: 'POST', body: formData });
+        var result = await response.json();
+        consoleEl.textContent = JSON.stringify(result, null, 2);
+        if (!response.ok) {
+          showError(result.message || ('Upload failed (HTTP ' + response.status + ').'));
+        } else if (result.data && result.data.trackingUrl) {
+          pollResult(result.data.fileId, result.data.trackingUrl);
+        }
+      } catch (err) {
+        consoleEl.textContent = '// Upload error: ' + err.message;
+        showError('Upload failed: ' + err.message);
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    }
+
+    uploadBtn.addEventListener('click', uploadSelectedFile);
+    refreshHealth();
+    refreshRecent();
+    setInterval(refreshHealth, 30000);
+  </script>
+</body>
+</html>
