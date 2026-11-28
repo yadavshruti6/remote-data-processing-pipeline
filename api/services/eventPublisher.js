@@ -3,7 +3,13 @@ const { sqsClient } = require('../../shared/awsClients');
 const config = require('../../shared/config');
 
 /**
- * Publishes an event message to SQS containing the uploaded file metadata
+ * Publishes an event message to SQS containing the uploaded file metadata.
+ *
+ * On failure this THROWS — the caller must return a 503 to the client.
+ * It must never return a fabricated `messageId` (previously
+ * `simulated-<timestamp>-<id>`), which made the API report "queued
+ * successfully" for a message that was never queued and a file the
+ * worker could never process.
  */
 async function publishUploadEvent(fileMetadata) {
   const payload = {
@@ -17,39 +23,30 @@ async function publishUploadEvent(fileMetadata) {
       originalName: fileMetadata.originalName,
       mimeType: fileMetadata.mimeType,
       size: fileMetadata.size,
-    }
+    },
   };
 
-  try {
-    const command = new SendMessageCommand({
-      QueueUrl: config.sqs.queueUrl,
-      MessageBody: JSON.stringify(payload),
-      MessageAttributes: {
-        EventType: {
-          DataType: 'String',
-          StringValue: 'FILE_UPLOADED'
-        },
-        FileId: {
-          DataType: 'String',
-          StringValue: fileMetadata.fileId
-        }
-      }
-    });
+  const command = new SendMessageCommand({
+    QueueUrl: config.sqs.queueUrl,
+    MessageBody: JSON.stringify(payload),
+    MessageAttributes: {
+      EventType: {
+        DataType: 'String',
+        StringValue: 'FILE_UPLOADED',
+      },
+      FileId: {
+        DataType: 'String',
+        StringValue: fileMetadata.fileId,
+      },
+    },
+  });
 
-    const response = await sqsClient.send(command);
-    return {
-      messageId: response.MessageId,
-      payload,
-      queueStatus: 'DELIVERED_TO_SQS'
-    };
-  } catch (sqsErr) {
-    console.warn(`[SQS Fallback] SQS queue unavailable (${sqsErr.message}). Simulating queued event.`);
-    return {
-      messageId: `simulated-${Date.now()}-${fileMetadata.fileId.slice(0, 8)}`,
-      payload,
-      queueStatus: 'QUEUED_LOCAL_SIMULATION'
-    };
-  }
+  const response = await sqsClient.send(command);
+  return {
+    messageId: response.MessageId,
+    payload,
+    queueStatus: 'DELIVERED_TO_SQS',
+  };
 }
 
 module.exports = {
