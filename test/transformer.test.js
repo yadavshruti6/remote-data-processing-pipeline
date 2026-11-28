@@ -52,5 +52,100 @@ describe('Worker Transformer Unit Tests', () => {
     assert.equal(result.transformationSummary.rowCount, 2);
     assert.deepEqual(result.transformationSummary.columns, ['id', 'device', 'reading', 'status']);
   });
+
+  it('should report 0 lines and 0 words for an empty file', () => {
+    const result = analyzeAndTransform(Buffer.from(''), {
+      fileId: 'empty-uuid-4',
+      originalName: 'empty.txt',
+      s3Key: 'uploads/empty.txt'
+    });
+
+    assert.equal(result.metrics.lineCount, 0);
+    assert.equal(result.metrics.wordCount, 0);
+    assert.equal(result.metrics.sizeBytes, 0);
+  });
+
+  it('should not misclassify ordinary prose with a comma as CSV', () => {
+    const prose = Buffer.from('Hello, world\nThis is just a plain text note.');
+    const result = analyzeAndTransform(prose, {
+      fileId: 'prose-uuid-5',
+      originalName: 'note.txt',
+      s3Key: 'uploads/note.txt'
+    });
+
+    assert.equal(result.transformationSummary.detectedFormat, 'raw_binary_or_text');
+  });
+
+  it('should not treat rows with inconsistent column counts as CSV', () => {
+    const bad = Buffer.from('a,b,c\n1,2\n3,4,5,6');
+    const result = analyzeAndTransform(bad, {
+      fileId: 'badcsv-uuid-6',
+      originalName: 'messy.csv',
+      s3Key: 'uploads/messy.csv'
+    });
+
+    assert.equal(result.transformationSummary.detectedFormat, 'raw_binary_or_text');
+  });
+
+  it('should not count a trailing empty line as a CSV row', () => {
+    const csvData = 'id,name\n1,alpha\n2,beta\n';
+    const result = analyzeAndTransform(Buffer.from(csvData), {
+      fileId: 'csv-uuid-7',
+      originalName: 'two-rows.csv',
+      s3Key: 'uploads/two-rows.csv'
+    });
+
+    assert.equal(result.transformationSummary.detectedFormat, 'csv');
+    assert.equal(result.transformationSummary.rowCount, 2);
+    assert.equal(result.metrics.lineCount, 3);
+  });
+
+  it('should handle a JSON array explicitly', () => {
+    const arr = Buffer.from(JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]));
+    const result = analyzeAndTransform(arr, {
+      fileId: 'arr-uuid-8',
+      originalName: 'items.json',
+      s3Key: 'uploads/items.json'
+    });
+
+    assert.equal(result.transformationSummary.detectedFormat, 'json-array');
+    assert.equal(result.transformationSummary.isJson, true);
+    assert.equal(result.transformationSummary.itemCount, 3);
+  });
+
+  it('should handle a JSON primitive without inventing keys', () => {
+    const prim = Buffer.from('42');
+    const result = analyzeAndTransform(prim, {
+      fileId: 'prim-uuid-9',
+      originalName: 'answer.json',
+      s3Key: 'uploads/answer.json'
+    });
+
+    assert.equal(result.transformationSummary.detectedFormat, 'json');
+    assert.equal(result.transformationSummary.isJson, true);
+    assert.equal(result.transformationSummary.valueType, 'number');
+    assert.equal(result.transformationSummary.keyCount, undefined);
+  });
+
+  it('should redact sensitive keys from the stored sample', () => {
+    const payload = Buffer.from(JSON.stringify({
+      username: 'shruti',
+      password: 'hunter2',
+      apiKey: 'AKIA-SECRET',
+      nested: { token: 'abc123' }
+    }));
+    const result = analyzeAndTransform(payload, {
+      fileId: 'redact-uuid-10',
+      originalName: 'creds.json',
+      s3Key: 'uploads/creds.json'
+    });
+
+    const sample = result.transformationSummary.sample;
+    assert.ok(!sample.includes('hunter2'), 'password must not appear in sample');
+    assert.ok(!sample.includes('AKIA-SECRET'), 'api key must not appear in sample');
+    assert.ok(!sample.includes('abc123'), 'token must not appear in sample');
+    assert.ok(sample.includes('shruti'), 'non-sensitive values are kept');
+    assert.ok(sample.length <= 200, 'sample is truncated');
+  });
 });
 
