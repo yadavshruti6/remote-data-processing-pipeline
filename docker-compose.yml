@@ -17,6 +17,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
 
   # 2. Redis for Fast Retrieval Cache & Rate Limiting
   redis:
@@ -32,6 +33,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
 
   # 3. Ingestion API Service
   api:
@@ -82,7 +84,8 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - WORKER_POLL_WAIT_TIME_SECONDS=10
-      - WORKER_VISIBILITY_TIMEOUT_SECONDS=30
+      - WORKER_VISIBILITY_TIMEOUT_SECONDS=120
+      - WORKER_MAX_FILE_MB=25
     depends_on:
       localstack:
         condition: service_healthy

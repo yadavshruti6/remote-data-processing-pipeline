@@ -3,17 +3,22 @@ FROM node:22-alpine
 WORKDIR /usr/src/app
 
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 COPY shared/ ./shared/
 COPY api/ ./api/
+COPY public/ ./public/
 
 EXPOSE 3000
 
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# /livez is a cheap no-dependency check, so it answers even when
+# Redis/S3/SQS are down.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://localhost:3000/livez').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 USER node
 
 CMD ["node", "api/server.js"]
-
