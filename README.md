@@ -258,3 +258,10 @@ Tests use `supertest` against a real ephemeral-port server with an in-memory Red
 - **Worker file-size cap.** Files larger than `WORKER_MAX_FILE_MB` (default 25 MB) are marked `FAILED` instead of being buffered into worker memory; the upload limit is 100 MB. Large-file streaming transformation is future work.
 - **Worker scaling signal.** The worker HPA scales on CPU; the worker is I/O-bound, so queue-depth scaling (KEDA on SQS `ApproximateNumberOfMessagesVisible`) is the intended production evolution.
 - **Demo credentials.** LocalStack uses `test`/`test` credentials and Redis runs without a password in the local/demo setup. For real AWS, create the `pipeline-secrets` Secret via `kubectl create secret` (see `k8s/00-namespace-config.yaml`) and never commit real credentials.
+
+---
+## Author
+
+Built by **Shruti Yadav** — B.Tech ECE, IIIT Kota (Class of 2027). [GitHub](https://github.com/yadavshruti6) · [LinkedIn](https://www.linkedin.com/in/shruti-yadav-57108a2a3/)
+
+
